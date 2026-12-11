@@ -30,6 +30,7 @@ class ScheduleSettings:
     date_header: str = "Date"
     sermon_header: str = "Series | Text | Title"
     preacher_header: str = "Preacher"
+    year: int | None = None        # the calendar year this sheet covers; None = any year (one sheet)
 
 
 def _norm(cell: str) -> str:
@@ -63,8 +64,18 @@ def parse_date(cell: str) -> date | None:
 
 
 def split_preachers(cell: str) -> list[str]:
-    """ "Joe/Matt" is two names; "-", "?" and blanks are no name at all."""
-    return [n.strip() for n in _NAME_SPLIT.split(cell or "") if _norm(n) not in _NOT_A_NAME]
+    """ "Joe/Matt" is two names; "-", "?" and blanks are no name at all. A name with a question
+    mark ("Joel?", someone pencilled in) is read as that name."""
+    names = [n.strip().rstrip("?").strip() for n in _NAME_SPLIT.split(cell or "")]
+    return [n for n in names if _norm(n) not in _NOT_A_NAME]
+
+
+def year_windows(start: date, end: date) -> list[tuple[int, date, date]]:
+    """Split start..end at each new year: [(2026, Dec 9, Dec 31), (2027, Jan 1, Feb 3)]."""
+    out = []
+    for year in range(start.year, end.year + 1):
+        out.append((year, max(start, date(year, 1, 1)), min(end, date(year, 12, 31))))
+    return out
 
 
 def _find_columns(rows: list[list[str]], settings: ScheduleSettings) -> tuple[int, dict[str, int]] | None:
@@ -98,6 +109,10 @@ def parse_tab(tab: str, rows: list[list[str]], settings: ScheduleSettings,
         when = parse_date(raw_date)
         if when is None:
             problems.append(f"{tab} row {offset}: date \"{raw_date}\" is not a date")
+            continue
+        if settings.year is not None and when.year != settings.year:
+            problems.append(f"{tab} row {offset}: date \"{raw_date}\" is in {when.year}, "
+                            f"but this sheet is for {settings.year}")
             continue
         if not (start <= when <= end):
             continue

@@ -120,6 +120,7 @@ def test_dates_are_read_strictly(cell, expected):
 @pytest.mark.parametrize("cell, names", [
     ("Joe/Matt", ["Joe", "Matt"]), ("Brian H", ["Brian H"]), ("Pat & Sam", ["Pat", "Sam"]),
     ("Pat and Sam", ["Pat", "Sam"]), ("-", []), ("", []), ("?", []), ("Brandon", ["Brandon"]),
+    ("Joel?", ["Joel"]), ("Joe?/Matt", ["Joe", "Matt"]), ("??", []),     # pencilled in
 ])
 def test_preacher_cells_split_into_names(cell, names):
     assert split_preachers(cell) == names
@@ -282,3 +283,90 @@ def test_a_whole_chapter_agrees_with_verses_inside_it(a, b, expected):
 def test_a_leading_label_is_dropped_only_before_a_passage(title, expected):
     from shared.passages import drop_label
     assert drop_label(title) == expected
+
+
+# ---- one sheet per year (Dec 2026: the 2027 sheet) ----
+
+SHEET_2027 = "SHEET2027ID"
+PATH_2027 = SHEET_PATH.replace(SHEET_ID, SHEET_2027)
+TWO_YEARS = parse_config({"sheets": {
+    "preaching_schedule": {"id": SHEET_ID, "default_tab": "Q4", "columns": "A:H",
+                           "schedule": {"time_zone": "America/Denver", "year": 2026}},
+    "preaching_schedule_2027": {"id": SHEET_2027, "default_tab": "Q1", "columns": "A:F",
+                                "schedule": {"time_zone": "America/Denver", "year": 2027}}}})
+# Shaped like the real 2027 sheet: fewer columns, preacher in F, someone pencilled in.
+Q1_2027 = [
+    ["", "", "E4:12 Schedule", "", "Q1 Preaching Schedule"],
+    [],
+    ["", "Date", "Topic / Section", "Teacher", "Series | Text | Title", "Preacher"],
+    ["", "1/3/2027", "Hebrews", "Sam", '"Rest" Series: Genesis 2.1-3: "The Rest of God"', "Matt"],
+    ["", "1/10/2027", "Hebrews", "Sam", 'Matthew 11.28-30: "Rest for the Weary"', "Matt"],
+    ["", "1/17/2027", "Hebrews", "Sam", 'Hebrews 4.3-11: "Try To Get Some Rest"', "Matt"],
+    ["", "1/24/2027", "Hebrews", "Sam", 'Genesis 6:1-8 "The Climax"', "Joel?"],
+    ["", "1/31/2027", "Hebrews", "Sam", 'Genesis 6:9-7.24: "The Ark"', "Matt"],
+]
+
+
+def wire_two_years(monkeypatch, tmp_path, pages, now):
+    meta_2027 = {"properties": {"title": "2027"},
+                 "sheets": [{"properties": {"title": f"Q{n}", "index": n}} for n in (1, 2, 3, 4)]}
+    fake = FakeGoogle({SHEET_PATH: META, PATH_2027: meta_2027, **pages})
+    monkeypatch.setattr(ws_server, "_client", make_client(fake))
+    monkeypatch.setattr(ws_server, "_config", TWO_YEARS)
+    monkeypatch.setattr(ws_server, "_now", lambda: now)
+    monkeypatch.setenv("PHOEBE_STATE_DIR", str(tmp_path))
+    return fake
+
+
+def test_late_december_reads_q4_of_this_year_s_sheet_and_q1_of_next_year_s(monkeypatch, tmp_path):
+    # Wed Dec 9, 2026, 9:00 am: the window runs into February, which the 2026 sheet's Q1 can't cover.
+    fake = wire_two_years(monkeypatch, tmp_path, {
+        f"{SHEET_PATH}/values/'Q4'!A:H": {"values": Q4},
+        f"{PATH_2027}/values/'Q1'!A:F": {"values": Q1_2027}},
+        datetime(2026, 12, 9, 16, 0, tzinfo=timezone.utc))
+    result = ws_server.preaching_schedule(weeks=8)
+    assert [(r["date"], r["tab"]) for r in result["rows"]] == [
+        ("2026-12-13", "Q4"), ("2026-12-20", "Q4"), ("2026-12-27", "Q4"),
+        ("2027-01-03", "Q1"), ("2027-01-10", "Q1"), ("2027-01-17", "Q1"), ("2027-01-24", "Q1"),
+        ("2027-01-31", "Q1")]
+    jan_24 = next(r for r in result["rows"] if r["date"] == "2027-01-24")
+    assert jan_24["preachers"] == ["Joel"] and jan_24["passage"] == "Genesis 6:1-8"
+    assert result["sheet"] == "preaching_schedule, preaching_schedule_2027"
+    assert result["problems"] == ['Q4 row 9: date "11/8/20206" is not a date']     # the fixture's typo
+    assert f"{SHEET_PATH}/values/'Q1'!A:H" not in [r.url.path for r in fake.api_requests]
+
+
+def test_dates_typed_with_last_year_on_a_year_sheet_are_reported(monkeypatch, tmp_path):
+    copied = [row[:] for row in Q1_2027]
+    copied[3][1] = "1/3/2026"           # the template's year, left in
+    wire_two_years(monkeypatch, tmp_path, {f"{PATH_2027}/values/'Q1'!A:F": {"values": copied}},
+                   datetime(2027, 1, 1, 16, 0, tzinfo=timezone.utc))
+    result = ws_server.preaching_schedule(weeks=3)
+    assert [r["date"] for r in result["rows"]] == ["2027-01-10", "2027-01-17"]
+    assert result["problems"] == ['Q1 row 4: date "1/3/2026" is in 2026, but this sheet is for 2027']
+
+
+def test_a_year_with_no_sheet_is_a_problem_not_a_crash(monkeypatch, tmp_path):
+    only_2026 = parse_config({"sheets": {"preaching_schedule": {
+        "id": SHEET_ID, "columns": "A:H", "schedule": {"time_zone": "America/Denver", "year": 2026}}}})
+    fake = FakeGoogle({SHEET_PATH: META, f"{SHEET_PATH}/values/'Q4'!A:H": {"values": Q4}})
+    monkeypatch.setattr(ws_server, "_client", make_client(fake))
+    monkeypatch.setattr(ws_server, "_config", only_2026)
+    monkeypatch.setattr(ws_server, "_now", lambda: datetime(2026, 12, 23, 16, 0, tzinfo=timezone.utc))
+    monkeypatch.setenv("PHOEBE_STATE_DIR", str(tmp_path))
+    result = ws_server.preaching_schedule(weeks=3)
+    assert [r["date"] for r in result["rows"]] == ["2026-12-27"]
+    assert result["problems"] == ['Q4 row 9: date "11/8/20206" is not a date',
+                                  "No schedule sheet for 2027 is listed in workspace.yaml"]
+
+
+@pytest.mark.parametrize("year, phrase", [("2027", "a year like"), (27, "a year like"), (True, "a year like")])
+def test_a_schedule_year_must_be_a_year(year, phrase):
+    with pytest.raises(ConfigError, match=phrase):
+        parse_config({"sheets": {"s": {"id": "x", "schedule": {"time_zone": "America/Denver", "year": year}}}})
+
+
+def test_two_sheets_for_one_year_are_refused():
+    block = {"time_zone": "America/Denver", "year": 2027}
+    with pytest.raises(ConfigError, match="same year"):
+        parse_config({"sheets": {"a": {"id": "x", "schedule": block}, "b": {"id": "y", "schedule": block}}})

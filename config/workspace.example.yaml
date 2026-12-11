@@ -15,6 +15,15 @@ sheets:
       date_header: "Date"            # columns are found by their header text, not by letter
       sermon_header: "Series | Text | Title"
       preacher_header: "Preacher"
+      year: 2026                     # optional; the year this sheet covers. With one sheet per year,
+                                     # late-December runs read next year's sheet for January
+  # preaching_schedule_2027:         # next year's sheet, once it exists and is shared with Phoebe
+  #   id: "<spreadsheet ID>"
+  #   default_tab: "Q1"
+  #   columns: "A:F"
+  #   schedule:
+  #     time_zone: "America/Denver"
+  #     year: 2027
 
 calendars:
   church: "<calendar ID: Google Calendar > Settings > the calendar > Integrate calendar>"

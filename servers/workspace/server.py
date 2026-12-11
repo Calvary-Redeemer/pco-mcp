@@ -25,7 +25,7 @@ from fastmcp.exceptions import ToolError
 
 from servers.workspace.client import GoogleClient, WorkspaceError
 from servers.workspace.config import ConfigError, WorkspaceConfig, load_config
-from servers.workspace.schedule import parse_tab, quarter_tabs
+from servers.workspace.schedule import parse_tab, quarter_tabs, year_windows
 from shared.schedule_cache import CacheError, write_cache
 
 mcp = FastMCP(
@@ -166,11 +166,24 @@ def list_calendar(calendar: str | None = None, days_ahead: int = 14) -> dict:
     }
 
 
+def _sheet_for_year(named: list, year: int):
+    """The schedule sheet for one calendar year: the one whose `schedule.year` is that year, else
+    the one with no year (a single sheet used before years were added), else None."""
+    for name, entry in named:
+        if entry.schedule.year == year:
+            return name, entry
+    for name, entry in named:
+        if entry.schedule.year is None:
+            return name, entry
+    return None
+
+
 @mcp.tool
 def preaching_schedule(weeks: int = 8) -> dict:
     """The Preaching/Teaching Schedule as dated rows: for each Sunday from today through the
     next `weeks` weeks (default 8, max 26), the sermon passage and who is preaching. Reads
-    the right quarter tab(s) by date, ignores the undated ideas at the bottom of the sheet,
+    the right quarter tab(s) by date, from the right year's sheet when there is one sheet per
+    year, ignores the undated ideas at the bottom of the sheet,
     and lists any row it couldn't read under `problems`. Run this before the pco tool
     check_sunday_readiness, which compares these rows with Planning Center."""
     weeks = max(1, min(int(weeks), 26))
@@ -180,23 +193,32 @@ def preaching_schedule(weeks: int = 8) -> dict:
         if not named:
             raise ConfigError("No sheet in workspace.yaml has a `schedule:` block, so there is no "
                               "preaching schedule to parse.")
-        name, entry = named[0]
-        settings = entry.schedule
+        settings = named[0][1].schedule
         zone = ZoneInfo(settings.time_zone)
         now = _now().astimezone(zone)
         start, end = now.date(), now.date() + timedelta(weeks=weeks)
-        what = f"the '{name}' sheet"
-        _, tabs = client().sheet_info(entry.id, what=what)
         rows: list[dict] = []
         problems: list[str] = []
-        for tab in quarter_tabs(settings, start, end):
-            if tab not in tabs:
-                problems.append(f"There is no tab named \"{tab}\" in this sheet")
+        used: list[str] = []
+        for year, first, last in year_windows(start, end):
+            picked = _sheet_for_year(named, year)
+            if picked is None:
+                problems.append(f"No schedule sheet for {year} is listed in workspace.yaml")
                 continue
-            values = client().sheet_values(entry.id, tab, entry.columns, what=what)
-            tab_rows, tab_problems = parse_tab(tab, values, settings, start, end)
-            rows.extend(tab_rows)
-            problems.extend(tab_problems)
+            name, entry = picked
+            if name not in used:
+                used.append(name)
+            what = f"the '{name}' sheet"
+            _, tabs = client().sheet_info(entry.id, what=what)
+            for tab in quarter_tabs(entry.schedule, first, last):
+                if tab not in tabs:
+                    problems.append(f"There is no tab named \"{tab}\" in the '{name}' sheet")
+                    continue
+                values = client().sheet_values(entry.id, tab, entry.columns, what=what)
+                tab_rows, tab_problems = parse_tab(tab, values, entry.schedule, first, last)
+                rows.extend(tab_rows)
+                problems.extend(tab_problems)
+        name = ", ".join(used) if used else named[0][0]
     except (WorkspaceError, ConfigError) as exc:
         raise ToolError(str(exc)) from exc
 

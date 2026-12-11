@@ -77,8 +77,13 @@ def _schedule(name: str, raw) -> ScheduleSettings | None:
     except Exception as exc:  # unknown name, or no time zone database on this machine
         raise ConfigError(f"'{name}' schedule time_zone \"{zone}\" is not a time zone this machine knows.") from exc
     known = {"tab_format", "date_header", "sermon_header", "preacher_header"}
-    extra = {k: str(v) for k, v in raw.items() if k in known and v}
-    tab_format = extra.get("tab_format", "Q{quarter}")
+    extra: dict = {k: str(v) for k, v in raw.items() if k in known and v}
+    if raw.get("year") is not None:
+        year = raw["year"]
+        if isinstance(year, bool) or not isinstance(year, int) or not 2000 <= year <= 2100:
+            raise ConfigError(f"'{name}' schedule year should be a year like 2027.")
+        extra["year"] = year
+    tab_format = str(extra.get("tab_format", "Q{quarter}"))
     try:
         tab_format.format(quarter=1, year=2000)
     except (KeyError, IndexError, ValueError) as exc:
@@ -99,6 +104,9 @@ def parse_config(raw: dict | None) -> WorkspaceConfig:
         tab = opts.get("default_tab")
         sheets[str(name)] = SheetEntry(_entry_id(name, entry), str(tab) if tab else None, columns,
                                        _schedule(name, opts.get("schedule")))
+    years = [e.schedule.year for e in sheets.values() if e.schedule and e.schedule.year is not None]
+    if len(years) != len(set(years)):
+        raise ConfigError("Two sheets in workspace.yaml have a schedule for the same year.")
     calendars = {str(n): _entry_id(n, e) for n, e in (raw.get("calendars") or {}).items()}
     default = raw.get("default_calendar")
     if default and default not in calendars:
