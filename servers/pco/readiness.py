@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 
 from servers.pco.conventions import Conventions
-from shared.passages import find_passage, mixed_reference, passage_key, with_colons
+from shared.passages import drop_label, find_passage, mixed_reference, passage_key, same_or_whole_chapter, with_colons
 
 THIS_SUNDAY = "this_sunday"
 COMING_UP = "coming_up"
@@ -71,7 +71,7 @@ def _loose(text: str | None) -> str:
 def _same_passage(a: str | None, b: str | None) -> bool:
     key_a, key_b = passage_key(a), passage_key(b)
     if key_a and key_b:
-        return key_a == key_b
+        return same_or_whole_chapter(a, b)
     return _loose(a) == _loose(b)       # neither parsed as a reference: fall back to the text
 
 
@@ -133,8 +133,11 @@ def same_person(written: str, full_name: str, aliases: dict[str, str]) -> bool:
 # ---- reading one plan ----
 
 def _sermon(detail: dict, conv: Conventions) -> tuple[re.Match | None, re.Match | None]:
-    """(plan title parsed, sermon item title parsed); either may be None."""
-    title = (detail.get("plan", {}).get("title") or "").strip()
+    """(plan title parsed, sermon item title parsed); either may be None.
+
+    A leading label on the plan title ("Advent Week 2 | Isaiah 11 | …") is dropped first: the
+    church writes series Sundays that way, and Passage | Title is what follows it."""
+    title = drop_label(detail.get("plan", {}).get("title"))
     plan_match = conv.plan_title.match(title) if title else None
     item_match = None
     for item in detail.get("items", []):

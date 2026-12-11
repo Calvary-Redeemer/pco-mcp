@@ -242,3 +242,43 @@ def test_preaching_schedule_needs_a_schedule_block(monkeypatch):
     monkeypatch.setattr(ws_server, "_config", parse_config({"sheets": {"s": {"id": "x"}}}))
     with pytest.raises(ToolError, match="schedule:"):
         ws_server.preaching_schedule()
+
+
+# ---- whole chapters and leading labels (Dec 2026, Advent plans) ----
+
+@pytest.mark.parametrize("a, b, expected", [
+    ("Isaiah 11", "Isaiah 11:1-16", True),          # the chapter, and its verses
+    ("Isaiah 11:1-10", "Isaiah 11", True),
+    ("Isaiah 11", "Isaiah 11:3", True),
+    ("Isaiah 11", "Isaiah 11:1-11:16", True),
+    ("Isaiah 11", "Isaiah 11:1-12:6", False),       # runs into the next chapter
+    ("Isaiah 11", "Isaiah 11-12", False),           # two chapters
+    ("Isaiah 11", "Isaiah 12:1-6", False),
+    ("Isaiah 11", "Micah 11:1-6", False),
+    ("1 John 3", "1 John 3:16", True),
+    ("1 John 3", "John 3:16", False),
+    ("Isaiah 11:1-10", "Isaiah 11:1-16", False),    # two different verse ranges still differ
+    ("Genesis 4.17-5.32", "Genesis 4:17-5:32", True),
+    (None, "Isaiah 11", False),
+])
+def test_a_whole_chapter_agrees_with_verses_inside_it(a, b, expected):
+    from shared.passages import same_or_whole_chapter
+    assert same_or_whole_chapter(a, b) is expected
+    assert same_or_whole_chapter(b, a) is expected
+
+
+@pytest.mark.parametrize("title, expected", [
+    ("Advent Week 2 | Isaiah 11 | The Reign of the Messiah in Righteousness",
+     "Isaiah 11 | The Reign of the Messiah in Righteousness"),
+    ("Advent Week 3 | Isaiah 35 | Redemption through the Messiah's Salvation",
+     "Isaiah 35 | Redemption through the Messiah's Salvation"),
+    ("Genesis 4:17-5:32 | Seeds of Sin & Hope", "Genesis 4:17-5:32 | Seeds of Sin & Hope"),
+    ("Sermon: Isaiah 11 | The Reign | Matt Example", "Sermon: Isaiah 11 | The Reign | Matt Example"),
+    ("Genesis Introduction | A Firm Foundation", "Genesis Introduction | A Firm Foundation"),
+    ("Christmas Eve | Carols | Lessons", "Christmas Eve | Carols | Lessons"),   # no passage anywhere
+    ("", ""),
+    (None, ""),
+])
+def test_a_leading_label_is_dropped_only_before_a_passage(title, expected):
+    from shared.passages import drop_label
+    assert drop_label(title) == expected

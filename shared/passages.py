@@ -74,6 +74,58 @@ def with_colons(passage: str) -> str:
     return re.sub(r"(?<=\d)\.(?=\d)", ":", passage)
 
 
+_REF_PARTS = re.compile(r"^(\d+)(?::(\d+))?(?:-(\d+)(?::(\d+))?)?$")
+
+
+def _book_and_ref(key: str) -> tuple[str, str] | None:
+    match = re.match(r"^(.*?[a-z])(\d.*)$", key)
+    return (match.group(1), match.group(2)) if match else None
+
+
+def _whole_chapter_holds(chapter_key: str, other_key: str) -> bool:
+    """True when `chapter_key` is a whole chapter ("isaiah11") and `other_key` lies inside it
+    ("isaiah11:1-16", "isaiah11:3"). A chapter range ("isaiah11-12") is not inside one chapter."""
+    a, b = _book_and_ref(chapter_key), _book_and_ref(other_key)
+    if not a or not b or a[0] != b[0]:
+        return False
+    whole, inside = _REF_PARTS.match(a[1]), _REF_PARTS.match(b[1])
+    if not whole or not inside or whole.group(2) or whole.group(3):
+        return False                    # the first one isn't a bare chapter
+    chapter = whole.group(1)
+    start_chapter, start_verse, end, end_verse = inside.groups()
+    if start_chapter != chapter or not start_verse:
+        return False
+    if end is None or end_verse is None:
+        return True                     # "11:3" or "11:1-16": verses of the same chapter
+    return end == chapter               # "11:1-11:16"
+
+
+def same_or_whole_chapter(a: str | None, b: str | None) -> bool:
+    """True when both texts hold a passage and they are the same, or one is a whole chapter
+    and the other lies inside it: "Isaiah 11" and "Isaiah 11:1-16" agree. People write the
+    chapter on its own when the sermon covers it, so that is not a difference worth a post, and
+    it must never be a reason to rewrite a listing that gives the verses."""
+    key_a, key_b = passage_key(a), passage_key(b)
+    if key_a is None or key_b is None:
+        return False
+    return key_a == key_b or _whole_chapter_holds(key_a, key_b) or _whole_chapter_holds(key_b, key_a)
+
+
+def drop_label(title: str | None) -> str:
+    """Drop a leading label part from a title with three or more parts separated by bars.
+
+    "Advent Week 2 | Isaiah 11 | The Reign of the Messiah in Righteousness" becomes
+    "Isaiah 11 | The Reign of the Messiah in Righteousness". Only when the first part holds no
+    Bible passage and the second does, so "Genesis 4:17-5:32 | Seeds of Sin & Hope" and a
+    sermon item ("Passage | Title | Preacher") are left as they are.
+    """
+    title = (title or "").strip()
+    parts = [part.strip() for part in title.split("|")]
+    if len(parts) >= 3 and not find_passage(parts[0]) and find_passage(parts[1]):
+        return " | ".join(parts[1:])
+    return title
+
+
 def same_passage(a: str | None, b: str | None) -> bool:
     """True when both texts contain a passage and the passages are the same."""
     key_a, key_b = passage_key(a), passage_key(b)

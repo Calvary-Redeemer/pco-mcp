@@ -102,6 +102,42 @@ def test_nov_22_as_it_really_was_matches_and_reads_as_brandon_approved():
     )
 
 
+DEC_6, DEC_7 = date(2026, 12, 6), date(2026, 12, 7)
+ADVENT_2 = dict(title="Advent Week 2 | Isaiah 11 | The Reign of the Messiah in Righteousness",
+                sermon="Sermon: Isaiah 11 | The Reign of the Messiah in Righteousness | Matt Example",
+                series="The Promised Messiah")
+
+
+def dec_6(title, bible="Isaiah 11"):
+    return listing(title=title, day="2026-12-06", bible=bible, series="Advent 2026 | Promised Messiah",
+                   secs=2360, sid="1206261912", published="2026-12-06T19:05:00+00:00")
+
+
+def test_a_labelled_plan_title_reads_as_passage_and_title():
+    assert plan_title_says(ADVENT_2["title"], CONV) == {
+        "passage": "Isaiah 11", "title": "The Reign of the Messiah in Righteousness"}
+
+
+def test_dec_6_sunday_listing_with_the_verses_matches_a_plan_that_gives_the_chapter():
+    # Sun Dec 6, 4:00 pm as it really was: SermonAudio gave the verses, Planning Center the chapter.
+    # Before Dec 2026 this posted "written three ways", "odd one out", and a Bible text line.
+    result = run(the_plan(**ADVENT_2),
+                 dec_6("Isaiah 11:1-16 |The Reign of the Messiah in Righteousness|"),
+                 today=DEC_6, sunday=DEC_6)
+    assert result["findings"] == [] and result["fixes"] == [] and result["matches"] is True
+
+
+def test_dec_6_monday_listing_typo_is_fixed_without_touching_the_verses():
+    # Mon Dec 7 as it really was: a person's edit left "Righteousnes". Both Planning Center places
+    # agree on the title, so it is corrected; the passage stays "Isaiah 11:1-16", never "Isaiah 11".
+    result = run(the_plan(**ADVENT_2),
+                 dec_6("Isaiah 11:1-16 |The Reign of the Messiah in Righteousnes"),
+                 today=DEC_7, sunday=DEC_6)
+    assert codes(result) == []
+    assert [(f["field"], f["new"]) for f in result["fixes"]] == [
+        ("fullTitle", "Isaiah 11:1-16 | The Reign of the Messiah in Righteousness")]
+
+
 def test_capitals_and_punctuation_in_a_sermon_title_are_not_differences():
     result = run(
         the_plan(title="Genesis 3:22-24 | The Fall (Part 4) - The Brokenness Of Sin",

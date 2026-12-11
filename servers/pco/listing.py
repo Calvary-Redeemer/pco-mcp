@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta
 from servers.pco.conventions import Conventions
 from servers.pco.readiness import _loose, _people, _same_passage, _sermon, everyday_name, same_person
 from shared.listing_report import render, short_day
-from shared.passages import find_passage, mixed_reference, passage_key, with_colons
+from shared.passages import drop_label, find_passage, mixed_reference, passage_key, same_or_whole_chapter, with_colons
 
 _QUOTED = re.compile(r"[\"“]([^\"“”]+)[\"”]\s*$")
 _SERMON_LABEL = re.compile(r"^\s*sermon\s*:\s*", re.IGNORECASE)
@@ -69,9 +69,10 @@ def plan_title_says(title: str | None, conv: Conventions) -> dict | None:
 
     Reads the usual form, "Genesis 4:17-5:32 | Seeds of Sin & Hope", and also a title that has a
     passage somewhere and the sermon title in quotes at the end, the way the Advent plans are
-    written: 'Advent Week 1: Isaiah 9.1-7 "Rejoicing at the Messiah's Coming"'.
+    written: 'Advent Week 1: Isaiah 9.1-7 "Rejoicing at the Messiah's Coming"', and a title with a
+    leading label part: "Advent Week 2 | Isaiah 11 | The Reign of the Messiah in Righteousness".
     """
-    title = (title or "").strip()
+    title = drop_label(title)
     match = conv.plan_title.match(title) if title else None
     if match:
         return {"passage": _passage_text(match.group("passage")), "title": match.group("title").strip()}
@@ -280,7 +281,7 @@ def check_listing(today: date, sunday: date, detail: dict | None, previous_serie
         if not refs:
             fixes.append(Fix("bibleText", bible_text, new_passage,
                              [{"kind": "empty", "what": "the Bible text", "was": "", "now": new_passage}]))
-        elif not any(passage_key(r) == wanted_key for r in refs):
+        elif not any(same_or_whole_chapter(r, new_passage) for r in refs):
             stale = [r for r in refs if new_passage != listed_passage and passage_key(r)
                      and passage_key(r) == passage_key(listed_passage)]
             if stale:

@@ -142,6 +142,34 @@ def test_the_real_mercy_grace_mismatch_is_found_and_nothing_else():
     assert found[0].date == "2026-11-15" and found[0].scope == "this_sunday"
 
 
+DEC_13 = date(2026, 12, 13)      # not a first Sunday, so no communion item is expected
+
+
+def test_an_advent_plan_title_with_a_label_in_front_is_in_form():
+    # The real Dec 6, 2026 shape: "Advent Week 2 | Isaiah 11 | Title" and a sermon item that gives
+    # the chapter. Before Dec 2026 the label was read as the passage and two findings were posted.
+    detail = plan(title="Advent Week 2 | Isaiah 11 | The Reign of the Messiah in Righteousness",
+                  sermon="Sermon: Isaiah 11 | The Reign of the Messiah in Righteousness | Matt Example",
+                  reading="Scripture Reading: Isaiah 11:1-16")
+    assert check(detail, sunday=DEC_13, schedule_row=row(day="2026-12-13", passage="Isaiah 11"),
+                 compare=True) == []
+
+
+def test_a_labelled_plan_title_still_catches_a_real_difference():
+    detail = plan(title="Advent Week 3 | Isaiah 35 | Redemption through the Messiah's Salvation",
+                  sermon="Sermon: Isaiah 34 | Redemption through the Messiah's Salvation | Matt Example",
+                  reading="Scripture Reading: Isaiah 35")
+    found = check(detail, sunday=DEC_13)
+    assert codes(found) == ["sermon_passage_mismatch"]
+    assert found[0].message == "The sermon item has Sermon: Isaiah 34; the plan title has Isaiah 35"
+
+
+def test_a_whole_chapter_on_the_sheet_agrees_with_verses_in_planning_center():
+    detail = plan(title="Isaiah 11:1-10 | A Shoot from Jesse", sermon="Isaiah 11:1-10 | A Shoot from Jesse | Matt Example",
+                  reading="Scripture Reading: Isaiah 11:1-10")
+    assert check(detail, sunday=DEC_13, schedule_row=row(day="2026-12-13", passage="Isaiah 11"), compare=True) == []
+
+
 def test_passage_punctuation_and_title_capitals_are_not_mismatches():
     assert check(plan(title="Genesis 4:17–5:32 | Seeds of Sin & Hope",
                       sermon="Genesis 4.17-5.32 | SEEDS OF SIN AND HOPE | Matt Example")) != []   # "and" vs "&"
